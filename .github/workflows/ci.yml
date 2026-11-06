@@ -1,0 +1,36 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: build_sentinel }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/build_sentinel
+      SECRET_KEY: ci-only-secret-key-ci-only-secret-key-0123
+      INTERNAL_JOB_TOKEN: ci-only-job-token-ci-only-job-token-012
+      APP_URL: http://localhost:3163
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run db:migrate
+      - run: npm test
+      - run: npm run build
+      - name: Browser checks (e2e walk-through and axe-core) against the production build
+        run: |
+          npx next start -p 3163 &
+          npx wait-on -t 60000 http://localhost:3163/healthz
+          npm run e2e
+          npm run a11y
+        env:
+          PLAYWRIGHT_CHROMIUM: /usr/bin/google-chrome
+          BASE_URL: http://localhost:3163
